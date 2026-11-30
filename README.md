@@ -31,6 +31,7 @@ L'inventaire vient d'un **scan du disque à chaque appel** (avec un cache court)
 | `usage_ia_claude` | Tokens consommés, coûts en dollars et factures de l'API Claude, lus depuis un dossier local (voir plus bas). Totaux, détail mois par mois, classement par projet et par modèle. Utile pour sourcer un article avec des chiffres réels. |
 | `tokens_agents` | Tokens réellement consommés par Claude Code, Codex et Mistral Vibe, lus dans leurs journaux de session locaux sur une fenêtre de N jours (30 par défaut). Répartition par agent, projet, modèle et jour, avec la part relue depuis le cache. Filtres `agent` et `projet`. Premier appel en quelques secondes, les suivants sont servis par un cache par fichier. |
 | `suivi_agents` | Où en est chaque agent de code actif (Codex, Claude Code, Mistral Vibe) : modèle, dossier, branche, dernière activité, dernières commandes résumées, fichiers modifiés, sous-agents. Section Processus : charge du processeur, suites de tests orphelines ou en doublon par clone. Paramètres `fenetre_minutes`, `session`, `detail`. |
+| `en_attente` | Ce qui attend dans chaque projet, lu dans les fichiers `ETAT.md` tenus à leur racine (voir plus bas) : en cours, en attente (de quoi, de qui, depuis quand), relances datées, prochaine étape. Relances échues ou du jour en tête, puis un bloc par projet. Signale les dépôts actifs sans `ETAT.md` (commit dans les 14 derniers jours) et les `ETAT.md` à rafraîchir (plus de 7 jours et des commits depuis). Paramètres `projet`, `seuil_absent_jours`, `seuil_perime_jours`. |
 
 ## Garanties de sécurité
 
@@ -134,6 +135,32 @@ Le scan du disque devine une famille à partir de la pile technique, mais pas le
 
 Les favoris désactivés sont ignorés, et ceux dont le dossier n'existe plus ou sort des racines scannées sont signalés par `apercu_ecosysteme`, `lister_projets` et `diagnostic_pilotage`. Sans l'extension, ou avec `PILOTAGE_FAVORIS=aucun`, tout se comporte comme avant : regroupement par famille. `apercu_ecosysteme` garde d'ailleurs ce mode à portée avec `regroupement: "familles"`.
 
+## Le fichier ETAT.md
+
+Git dit ce qui a bougé, pas ce qui attend. Chaque projet suivi tient donc à sa racine un `ETAT.md` court, toujours au même format, que `en_attente` lit sans aucune interprétation :
+
+```markdown
+# État : nom-du-projet
+
+Mis à jour : 30/11/2026
+
+## En cours
+- chantier actif, une ligne par chantier
+
+## En attente
+- quoi | de : qui ou quoi | depuis : 25/11/2026
+
+## Relances
+- 05/12/2026 | qui | objet de la relance
+
+## Prochaine étape
+- une seule action concrète
+```
+
+Les cinq blocs sont toujours présents, dans cet ordre. Une section vide contient `- rien`. Les dates sont au format `JJ/MM/AAAA` (`AAAA-MM-JJ` est toléré). Une relance est échue dès que sa date est passée. Ce qui est terminé est supprimé, le fichier décrit le présent. Les écarts au format (section manquante, date illisible) sont signalés sans rien bloquer.
+
+C'est la session de travail de chaque projet qui tient son `ETAT.md` à jour, le serveur ne fait que le lire. Comme il peut contenir des noms de personnes ou des démarches en cours, il vaut mieux l'ajouter à son gitignore global plutôt que de le versionner.
+
 ## Conventions d'écriture
 
 Deux registres cohabitent volontairement dans le code et dans les réponses :
@@ -159,6 +186,7 @@ Mesures relevées sur une machine Windows avec 20 projets (17 dépôts git et 3 
 | `chercher_partout` avec ripgrep | 50 à 150 ms |
 | `chercher_partout` sans ripgrep (repli Node) | 1,1 s |
 | `trouver_fichiers` sur tous les dépôts | 160 ms |
+| `en_attente` sur tous les dépôts | 330 ms |
 
 Les dossiers `node_modules`, `.git`, `dist`, `build`, `.astro`, `venv`, `__pycache__` et une vingtaine d'autres ne sont jamais parcourus.
 
@@ -192,6 +220,7 @@ src/
     recherche.ts      recherche transverse, ripgrep avec repli Node
     usage.ts          lecture et agrégation des exports de tokens, de coûts et des factures
     agents.ts         journaux Codex, Claude Code et Vibe (fin de fichier seulement), processus vivants
+    etat.ts           lecture et analyse des fichiers ETAT.md
   outils/             définition des outils MCP exposés
   utils/reponse.ts    formatage des réponses et garde-fou anti-plantage
 tests/                client de test MCP, essai de suivi_agents, contrôle des accents
@@ -236,6 +265,7 @@ The inventory comes from **a disk scan on every call** (with a short cache), not
 | `usage_ia_claude` | Tokens consumed, costs in dollars and invoices for the Claude API, read from a local folder (see below). Totals, month-by-month breakdown, ranking by project and by model. Handy for backing a blog post with real figures. |
 | `tokens_agents` | Tokens actually consumed by Claude Code, Codex and Mistral Vibe, read from their local session logs over an N day window (30 by default). Breakdown by agent, project, model and day, with the share read from cache. `agent` and `projet` filters. The first call takes a few seconds, later ones are served from a per file cache. |
 | `suivi_agents` | Status of each active coding agent (Codex, Claude Code, Mistral Vibe): model, folder, branch, last activity, summarized recent commands, modified files, subagents. A Processes section adds CPU load and flags orphaned or duplicate test runs per clone. Parameters `fenetre_minutes`, `session`, `detail`. |
+| `en_attente` | What is waiting in each project, read from the `ETAT.md` files kept at their root (see below): in progress, waiting (on what, on whom, since when), dated follow-ups, next step. Overdue or due-today follow-ups come first, then one block per project. Flags active repositories with no `ETAT.md` (a commit in the last 14 days) and stale `ETAT.md` files (older than 7 days with commits since). Parameters `projet`, `seuil_absent_jours`, `seuil_perime_jours`. |
 
 ## Safety guarantees
 
@@ -339,6 +369,32 @@ The disk scan guesses a family from the tech stack, but not the grouping you hav
 
 Disabled favorites are skipped, and favorites whose folder no longer exists or lies outside the scanned roots are reported by `apercu_ecosysteme`, `lister_projets` and `diagnostic_pilotage`. Without the extension, or with `PILOTAGE_FAVORIS=aucun`, everything behaves as before: grouping by family. `apercu_ecosysteme` also keeps that mode at hand with `regroupement: "familles"`.
 
+## The ETAT.md file
+
+Git tells what moved, not what is waiting. Each tracked project therefore keeps a short `ETAT.md` at its root, always in the same format, which `en_attente` reads without any interpretation. The headings stay in French because they are what the parser looks for:
+
+```markdown
+# État : project-name
+
+Mis à jour : 30/11/2026
+
+## En cours
+- active work, one line each
+
+## En attente
+- what | de : who or what | depuis : 25/11/2026
+
+## Relances
+- 05/12/2026 | who | what to follow up on
+
+## Prochaine étape
+- one concrete action
+```
+
+All five blocks are always there, in that order. An empty section holds `- rien`. Dates use `DD/MM/YYYY` (`YYYY-MM-DD` is accepted). A follow-up is overdue as soon as its date has passed. Finished items are removed: the file describes the present. Format deviations (missing section, unreadable date) are reported without blocking anything.
+
+Each project's working session keeps its own `ETAT.md` up to date; the server only reads it. Since it may hold people's names or ongoing dealings, it is better added to your global gitignore than committed.
+
 ## Writing conventions
 
 Two registers coexist on purpose in the code and in the answers:
@@ -364,6 +420,7 @@ Measured on a Windows machine with 20 projects (17 git repositories and 3 non-gi
 | `chercher_partout` with ripgrep | 50 to 150 ms |
 | `chercher_partout` without ripgrep (Node fallback) | 1.1 s |
 | `trouver_fichiers` across every repository | 160 ms |
+| `en_attente` across every repository | 330 ms |
 
 `node_modules`, `.git`, `dist`, `build`, `.astro`, `venv`, `__pycache__` and about twenty other folders are never walked.
 
@@ -397,6 +454,7 @@ src/
     recherche.ts      cross-repository search, ripgrep with Node fallback
     usage.ts          reading and aggregating token exports, cost exports and invoices
     agents.ts         Codex, Claude Code and Vibe logs (tail only), live processes
+    etat.ts           reading and parsing ETAT.md files
   outils/             MCP tool definitions
   utils/reponse.ts    response formatting and crash guard
 tests/                MCP test client, suivi_agents probe, accent check

@@ -169,3 +169,23 @@ export async function lireBranches(depot: string): Promise<string[]> {
   if (!brut) return [];
   return brut.split("\n").map((b) => b.trim()).filter((b) => b !== "");
 }
+
+/**
+ * Date ISO du dernier commit, sans lire le reste de l'état du dépôt.
+ * Version légère de `lireEtatGit` pour les balayages de tout l'écosystème.
+ */
+export async function lireDateDernierCommit(depot: string): Promise<string | null> {
+  const brut = await git(depot, ["log", "-1", "--format=%aI"]);
+  return brut && brut !== "" ? brut : null;
+}
+
+/**
+ * Nombre de commits faits après la fin d'une journée donnée (heure locale).
+ * `jour` est au format AAAA-MM-JJ. Renvoie null si git n'a pas répondu.
+ */
+export async function compterCommitsApres(depot: string, jour: string): Promise<number | null> {
+  const brut = await git(depot, ["rev-list", "--count", `--since=${jour} 23:59:59`, "HEAD"]);
+  if (brut === null) return null;
+  const n = Number.parseInt(brut, 10);
+  return Number.isFinite(n) ? n : null;
+}

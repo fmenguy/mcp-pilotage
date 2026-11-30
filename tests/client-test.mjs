@@ -73,6 +73,8 @@ async function main() {
     ["suivi_agents", {}],
     ["suivi_agents", { fenetre_minutes: 600, session: "astra", detail: 3 }],
     ["suivi_agents", { fenetre_minutes: 10080, session: "vibe" }],
+    ["en_attente", {}],
+    ["en_attente", { projet: ceProjet }],
   ];
 
   const chronos = [];
