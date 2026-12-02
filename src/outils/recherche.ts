@@ -256,7 +256,7 @@ export function enregistrerOutilsRecherche(server: McpServer): void {
       const rg = await detecterRipgrep();
 
       return json({
-        version: "1.0.0",
+        version: "1.1.0",
         racines_scannees: config.racines,
         profondeur_de_scan: config.profondeur,
         dossiers_exclus: [...config.dossiersExclus].sort(),

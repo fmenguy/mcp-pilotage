@@ -1,6 +1,6 @@
 {
   "name": "mcp-pilotage",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Serveur MCP en lecture seule qui cartographie tous les dépôts git de la machine pour les agents IA",
   "main": "dist/index.js",
   "type": "module",

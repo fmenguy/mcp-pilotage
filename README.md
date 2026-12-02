@@ -8,7 +8,7 @@
 
 Serveur MCP en lecture seule qui cartographie **tous les dépôts git présents sur la machine**. Un agent IA branché dans n'importe lequel d'entre eux découvre seul l'écosystème complet : inventaire, pile technique, état git en direct, fichiers de contexte et recherche transverse, sans explication préalable.
 
-Node / TypeScript, SDK MCP officiel, transport stdio, **strictement en lecture seule**. Les descriptions des outils et les réponses sont rédigées en français.
+Node / TypeScript, SDK MCP officiel, transport stdio (et HTTP pour un connecteur distant), **strictement en lecture seule**. Les descriptions des outils et les réponses sont rédigées en français.
 
 ## Ce qu'il résout
 
@@ -39,7 +39,7 @@ Le serveur est **en lecture seule par construction** :
 
 - aucun outil n'écrit, ne crée, ne supprime ni ne renomme de fichier ;
 - aucune commande git modifiante n'est utilisée, ni `add`, ni `commit`, ni `push`, ni `checkout`, ni `fetch`, ni `reset`. Seuls `rev-parse`, `log`, `status`, `branch`, `rev-list` et `config --get` sont appelés ;
-- aucun accès réseau ;
+- aucun accès réseau sortant ; en mode HTTP, écoute sur `127.0.0.1` seulement (voir « Connecteur distant ») ;
 - `suivi_agents` ne lit que la fin des journaux de session (jamais le fichier entier, jamais un message complet restitué) et interroge la liste des processus et la charge du processeur par `Get-CimInstance` (`Win32_Process`, `Win32_Processor`) : il ne tue aucun processus, ne change aucune priorité, n'écrit rien ;
 - les lectures restent confinées aux racines configurées, et un garde-fou refuse tout chemin qui sortirait du projet ciblé. Seule exception, le fichier de favoris de Project Manager (`projects.json`), lu sans jamais être modifié ;
 - les fichiers de secrets (`.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`) ne sont jamais fouillés par `chercher_partout`, y compris dans les dossiers hors git et sans ripgrep. Avec ripgrep, les `.gitignore` sont en plus respectés.
@@ -86,6 +86,36 @@ Ou dépôt par dépôt, avec `--scope project`, ce qui revient à créer un `.mc
 ```
 
 Adapter le chemin à l'endroit où le dépôt a été cloné. N'importe quel client MCP en stdio fonctionne de la même façon.
+
+### Connecteur distant (claude.ai, appli mobile)
+
+Pour interroger Pilotage depuis une conversation claude.ai, y compris en vocal sur l'appli mobile, le serveur a aussi un mode HTTP (Streamable HTTP, sans état). Les connecteurs claude.ai sont appelés depuis les serveurs d'Anthropic : il faut donc une URL publique, ici fournie par [Tailscale Funnel](https://tailscale.com/kb/1223/funnel).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/demarrer-http.ps1
+```
+
+Le script crée au premier lancement un jeton aléatoire de 64 caractères dans `%USERPROFILE%\.pilotage\jeton.txt` (hors du dépôt), puis démarre `node dist/index.js --http` et écrit le journal dans `%USERPROFILE%\.pilotage\http.log`. Rien ne le lance au démarrage de Windows.
+
+Exposition une fois pour toutes (la configuration Funnel survit aux redémarrages ; la première fois, Tailscale demande d'activer Funnel sur le tailnet depuis sa console) :
+
+```powershell
+tailscale funnel --bg 8787
+```
+
+URL à déclarer dans claude.ai (Paramètres, Connecteurs, Ajouter un connecteur personnalisé) : `https://<machine>.<tailnet>.ts.net/mcp/<jeton>`.
+
+Sécurité du mode HTTP :
+
+- écoute sur `127.0.0.1` seulement, c'est Funnel qui expose ;
+- seule l'URL `/mcp/<jeton>` répond, tout le reste renvoie 404, et le jeton est comparé à temps constant ;
+- refus de démarrer si `PILOTAGE_JETON` est absent ou fait moins de 32 caractères ;
+- quiconque connaît l'URL lit tout ce que lisent les outils (code, `ETAT.md`, coûts API). En cas de fuite, supprimer `jeton.txt`, relancer le script et redéclarer l'URL. Pour tout couper : `tailscale funnel --https=443 off`.
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `PILOTAGE_JETON` | aucun | Jeton secret du mode HTTP (32 caractères minimum). Fourni par le script. |
+| `PILOTAGE_HTTP_PORT` | `8787` | Port local du mode HTTP. |
 
 ## Configuration facultative
 
@@ -196,6 +226,7 @@ Les dossiers `node_modules`, `.git`, `dist`, `build`, `.astro`, `venv`, `__pycac
 npm run dev                     # exécution directe des sources via tsx
 npm run build                   # compilation TypeScript vers dist/
 npm test                        # client MCP stdio qui appelle chaque outil et chronomètre (nécessite npm run build)
+node tests/http-test.mjs        # mode HTTP : 404 hors jeton, listTools et un appel réel, refus sans jeton
 node tests/suivi-agents.mjs [minutes] [filtre] [detail]   # appelle seulement suivi_agents sur les vrais journaux
 node tests/verif-accents.mjs    # contrôle de l'accentuation et de l'encodage UTF-8
 ```
@@ -208,7 +239,9 @@ node tests/verif-accents.mjs    # contrôle de l'accentuation et de l'encodage U
 
 ```
 src/
-  index.ts            point d'entrée, transport stdio, enregistrement des outils
+  index.ts            point d'entrée, choix du transport (stdio ou --http)
+  serveur.ts          création du serveur MCP et enregistrement des outils
+  http.ts             transport HTTP protégé par jeton, pour un connecteur distant
   config.ts           configuration, variables d'environnement, motifs de secrets
   core/
     fichiers.ts       parcours et lectures tolérantes aux erreurs, glob maison
@@ -242,7 +275,7 @@ Auteur : François Menguy, [fmenguy.fr](https://fmenguy.fr).
 
 A read-only MCP server that maps **every git repository on your machine**. An AI agent opened in any one of them can discover the whole ecosystem on its own: inventory, tech stack, live git status, context files and cross-repository search, with no briefing needed.
 
-Node / TypeScript, official MCP SDK, stdio transport, **strictly read only**. Tool descriptions and answers are written in French; tool and parameter names are ASCII identifiers.
+Node / TypeScript, official MCP SDK, stdio transport (and HTTP for a remote connector), **strictly read only**. Tool descriptions and answers are written in French; tool and parameter names are ASCII identifiers.
 
 ## The problem it solves
 
@@ -273,7 +306,7 @@ The server is **read only by design**:
 
 - no tool writes, creates, deletes or renames a file;
 - no git command that changes anything is used: no `add`, `commit`, `push`, `checkout`, `fetch` or `reset`. Only `rev-parse`, `log`, `status`, `branch`, `rev-list` and `config --get` are called;
-- no network access;
+- no outgoing network access; in HTTP mode, listens on `127.0.0.1` only (see "Remote connector");
 - `suivi_agents` only reads the tail of session logs (never the whole file, never a full message returned) and queries the process list and CPU load through `Get-CimInstance` (`Win32_Process`, `Win32_Processor`): it kills no process, changes no priority, writes nothing;
 - reads stay inside the configured roots, and a guard rejects any path that would escape the target project. The one exception is Project Manager's favorites file (`projects.json`), which is read and never modified;
 - secret files (`.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`) are never searched by `chercher_partout`, including in non-git folders and without ripgrep. With ripgrep, `.gitignore` files are honored as well.
@@ -320,6 +353,36 @@ Or per repository with `--scope project`, which amounts to a `.mcp.json` at the 
 ```
 
 Adjust the path to wherever you cloned the repository. Any stdio MCP client works the same way.
+
+### Remote connector (claude.ai, mobile app)
+
+To query Pilotage from a claude.ai conversation, voice mode on the mobile app included, the server also has an HTTP mode (stateless Streamable HTTP). claude.ai connectors are called from Anthropic's servers, so a public URL is needed, provided here by [Tailscale Funnel](https://tailscale.com/kb/1223/funnel).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/demarrer-http.ps1
+```
+
+On first run the script creates a random 64 character token in `%USERPROFILE%\.pilotage\jeton.txt` (outside the repository), then starts `node dist/index.js --http` and logs to `%USERPROFILE%\.pilotage\http.log`. Nothing starts it with Windows.
+
+Expose it once (the Funnel configuration survives reboots; the first time, Tailscale asks you to enable Funnel on the tailnet from its console):
+
+```powershell
+tailscale funnel --bg 8787
+```
+
+URL to declare in claude.ai (Settings, Connectors, Add custom connector): `https://<machine>.<tailnet>.ts.net/mcp/<token>`.
+
+HTTP mode safety:
+
+- listens on `127.0.0.1` only, Funnel does the exposing;
+- only `/mcp/<token>` answers, everything else returns 404, and the token is compared in constant time;
+- refuses to start if `PILOTAGE_JETON` is missing or shorter than 32 characters;
+- anyone holding the URL reads whatever the tools read (code, `ETAT.md`, API costs). If it leaks, delete `jeton.txt`, rerun the script and declare the new URL. To shut everything off: `tailscale funnel --https=443 off`.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PILOTAGE_JETON` | none | Secret token for HTTP mode (32 characters minimum). Supplied by the script. |
+| `PILOTAGE_HTTP_PORT` | `8787` | Local port for HTTP mode. |
 
 ## Optional configuration
 
@@ -430,6 +493,7 @@ Measured on a Windows machine with 20 projects (17 git repositories and 3 non-gi
 npm run dev                     # runs the sources directly via tsx
 npm run build                   # compiles TypeScript to dist/
 npm test                        # stdio MCP client that calls every tool and times it (needs npm run build first)
+node tests/http-test.mjs        # HTTP mode: 404 without token, listTools and a real call, refusal without token
 node tests/suivi-agents.mjs [minutes] [filter] [detail]   # calls only suivi_agents on the real logs
 node tests/verif-accents.mjs    # checks accents and UTF-8 encoding
 ```
@@ -442,7 +506,9 @@ node tests/verif-accents.mjs    # checks accents and UTF-8 encoding
 
 ```
 src/
-  index.ts            entry point, stdio transport, tool registration
+  index.ts            entry point, transport choice (stdio or --http)
+  serveur.ts          MCP server creation and tool registration
+  http.ts             token-protected HTTP transport for a remote connector
   config.ts           configuration, environment variables, secret file patterns
   core/
     fichiers.ts       error-tolerant traversal and reads, home-made glob
