@@ -37,7 +37,7 @@ export async function demarrerHttp(): Promise<void> {
     );
   }
   const attendu = Buffer.from(jeton, "utf8");
-  const port = Number.parseInt(process.env.PILOTAGE_HTTP_PORT ?? "", 10) || 8787;
+  const port = Number.parseInt(process.env.PILOTAGE_HTTP_PORT ?? "", 10) || 8795;
 
   const serveurHttp = http.createServer(async (req, res) => {
     const chemin = new URL(req.url ?? "/", "http://localhost").pathname;

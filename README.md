@@ -95,13 +95,25 @@ Pour interroger Pilotage depuis une conversation claude.ai, y compris en vocal s
 powershell -ExecutionPolicy Bypass -File scripts/demarrer-http.ps1
 ```
 
-Le script crée au premier lancement un jeton aléatoire de 64 caractères dans `%USERPROFILE%\.pilotage\jeton.txt` (hors du dépôt), puis démarre `node dist/index.js --http` et écrit le journal dans `%USERPROFILE%\.pilotage\http.log`. Rien ne le lance au démarrage de Windows.
+Le script crée au premier lancement un jeton aléatoire de 64 caractères dans `%USERPROFILE%\.pilotage\jeton.txt` (hors du dépôt), puis démarre `node dist/index.js --http` et écrit le journal dans `%USERPROFILE%\.pilotage\http.log`. Si le port est déjà occupé, il n'essaie pas de lancer node : il écrit dans le journal quel processus tient le port et sort avec le code 2.
+
+Le port par défaut est 8795 et non 8787 : 8787 est aussi le port de `wrangler dev` (Cloudflare), et si une autre appli l'occupe, Pilotage ne démarre pas tandis que Funnel expose cette autre appli sur Internet à sa place.
+
+Démarrage automatique à chaque ouverture de session, sans fenêtre visible et sans droit administrateur :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/installer-demarrage.ps1
+```
+
+Le script enregistre pour l'utilisateur courant une tâche planifiée « Pilotage serveur HTTP » (niveau limité, sans limite de durée, trois redémarrages à une minute d'intervalle en cas d'échec, jamais deux instances à la fois). Il la démarre tout de suite si le port est libre ; sinon il ne touche à rien et la tâche prendra le relais à la prochaine ouverture de session. Pour la retirer : `scripts/installer-demarrage.ps1 -Desinstaller`. Relancer `npm run build` après une mise à jour suffit, la tâche pointe sur `dist/index.js`.
 
 Exposition une fois pour toutes (la configuration Funnel survit aux redémarrages ; la première fois, Tailscale demande d'activer Funnel sur le tailnet depuis sa console) :
 
 ```powershell
-tailscale funnel --bg 8787
+tailscale funnel --bg 8795
 ```
+
+Si Funnel avait été configuré sur 8787 avec une version précédente, le reconfigurer avec cette commande.
 
 URL à déclarer dans claude.ai (Paramètres, Connecteurs, Ajouter un connecteur personnalisé) : `https://<machine>.<tailnet>.ts.net/mcp/<jeton>`.
 
@@ -115,7 +127,7 @@ Sécurité du mode HTTP :
 | Variable | Défaut | Rôle |
 |---|---|---|
 | `PILOTAGE_JETON` | aucun | Jeton secret du mode HTTP (32 caractères minimum). Fourni par le script. |
-| `PILOTAGE_HTTP_PORT` | `8787` | Port local du mode HTTP. |
+| `PILOTAGE_HTTP_PORT` | `8795` | Port local du mode HTTP. |
 
 ## Configuration facultative
 
@@ -362,13 +374,25 @@ To query Pilotage from a claude.ai conversation, voice mode on the mobile app in
 powershell -ExecutionPolicy Bypass -File scripts/demarrer-http.ps1
 ```
 
-On first run the script creates a random 64 character token in `%USERPROFILE%\.pilotage\jeton.txt` (outside the repository), then starts `node dist/index.js --http` and logs to `%USERPROFILE%\.pilotage\http.log`. Nothing starts it with Windows.
+On first run the script creates a random 64 character token in `%USERPROFILE%\.pilotage\jeton.txt` (outside the repository), then starts `node dist/index.js --http` and logs to `%USERPROFILE%\.pilotage\http.log`. If the port is already taken it does not try to launch node: it logs which process holds the port and exits with code 2.
+
+The default port is 8795, not 8787: 8787 is also the port of `wrangler dev` (Cloudflare), and if another app holds it, Pilotage fails to start while Funnel exposes that other app to the Internet in its place.
+
+Automatic start at every logon, with no visible window and no administrator rights:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/installer-demarrage.ps1
+```
+
+The script registers a "Pilotage serveur HTTP" scheduled task for the current user (limited level, no time limit, three restarts one minute apart on failure, never two instances at once). It starts the task right away if the port is free; otherwise it leaves everything alone and the task takes over at the next logon. To remove it: `scripts/installer-demarrage.ps1 -Desinstaller`. After an update, rerunning `npm run build` is enough, the task points at `dist/index.js`.
 
 Expose it once (the Funnel configuration survives reboots; the first time, Tailscale asks you to enable Funnel on the tailnet from its console):
 
 ```powershell
-tailscale funnel --bg 8787
+tailscale funnel --bg 8795
 ```
+
+If Funnel was set up on 8787 with an earlier version, reconfigure it with this command.
 
 URL to declare in claude.ai (Settings, Connectors, Add custom connector): `https://<machine>.<tailnet>.ts.net/mcp/<token>`.
 
@@ -382,7 +406,7 @@ HTTP mode safety:
 | Variable | Default | Purpose |
 |---|---|---|
 | `PILOTAGE_JETON` | none | Secret token for HTTP mode (32 characters minimum). Supplied by the script. |
-| `PILOTAGE_HTTP_PORT` | `8787` | Local port for HTTP mode. |
+| `PILOTAGE_HTTP_PORT` | `8795` | Local port for HTTP mode. |
 
 ## Optional configuration
 
