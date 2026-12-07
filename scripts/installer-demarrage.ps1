@@ -1,6 +1,6 @@
 ﻿# Enregistre (ou retire avec -Desinstaller) la tâche planifiée Windows qui
 # lance demarrer-http.ps1 à chaque ouverture de session de l'utilisateur
-# courant, sans fenêtre visible.
+# courant, sans fenêtre visible (via conhost.exe --headless).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts/installer-demarrage.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts/installer-demarrage.ps1 -Desinstaller
@@ -39,8 +39,14 @@ if (-not (Test-Path (Join-Path $racine 'dist\index.js'))) {
     exit 1
 }
 
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' `
-    -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$lanceur`"" `
+# Lancé via conhost --headless et non directement par powershell.exe : sous
+# Windows 11, quand Windows Terminal est l'hôte de console par défaut,
+# -WindowStyle Hidden est ignoré et une fenêtre Terminal vide reste ouverte
+# tant que le serveur tourne (la fermer tue le serveur). conhost --headless
+# crée la console sans aucune fenêtre.
+$conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
+$action = New-ScheduledTaskAction -Execute $conhost `
+    -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$lanceur`"" `
     -WorkingDirectory $racine
 $declencheur = New-ScheduledTaskTrigger -AtLogOn -User $utilisateur
 $principal = New-ScheduledTaskPrincipal -UserId $utilisateur -LogonType Interactive -RunLevel Limited
