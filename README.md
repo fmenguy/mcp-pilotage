@@ -105,7 +105,15 @@ Démarrage automatique à chaque ouverture de session, sans fenêtre visible et 
 powershell -ExecutionPolicy Bypass -File scripts/installer-demarrage.ps1
 ```
 
-Le script enregistre pour l'utilisateur courant une tâche planifiée « Pilotage serveur HTTP » (niveau limité, sans limite de durée, trois redémarrages à une minute d'intervalle en cas d'échec, jamais deux instances à la fois). Il la démarre tout de suite si le port est libre ; sinon il ne touche à rien et la tâche prendra le relais à la prochaine ouverture de session. Pour la retirer : `scripts/installer-demarrage.ps1 -Desinstaller`. Relancer `npm run build` après une mise à jour suffit, la tâche pointe sur `dist/index.js`.
+Le script enregistre pour l'utilisateur courant une tâche planifiée « Pilotage serveur HTTP » (niveau limité, sans limite de durée, trois redémarrages à une minute d'intervalle en cas d'échec, jamais deux instances à la fois). Il la démarre tout de suite si le port est libre ; sinon il ne touche à rien et la tâche prendra le relais à la prochaine ouverture de session. Pour la retirer : `scripts/installer-demarrage.ps1 -Desinstaller`.
+
+Relance automatique, pour que Funnel ne se retrouve pas devant un port vide (erreur 502 ou « impossible de joindre » dans claude.ai) :
+
+- `demarrer-http.ps1` relance node chaque fois qu'il s'arrête, quel que soit son code de sortie. Le délai double à chaque arrêt rapproché (de 5 secondes à 5 minutes) et revient à 5 secondes après cinq minutes de marche. Chaque arrêt et chaque relance sont notés dans `%USERPROFILE%\.pilotage\http-relances.log`, et le journal d'erreurs du lancement précédent est gardé dans `http.log.1`.
+- node tourne dans sa propre console cachée : si le script de relance est arrêté (signal d'interruption, fin de la tâche), node continue de répondre.
+- la tâche a un second déclencheur toutes les 5 minutes. Si elle ne tourne plus, il la relance, et le script reprend sous surveillance le node resté seul au lieu d'en lancer un second.
+
+Après `npm run build`, il faut arrêter le node en cours pour charger le nouveau `dist/index.js` : la boucle le relance aussitôt. Arrêter la tâche planifiée ne suffit pas, puisque node lui survit.
 
 Exposition une fois pour toutes (la configuration Funnel survit aux redémarrages ; la première fois, Tailscale demande d'activer Funnel sur le tailnet depuis sa console) :
 

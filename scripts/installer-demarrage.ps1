@@ -1,6 +1,7 @@
 ﻿# Enregistre (ou retire avec -Desinstaller) la tâche planifiée Windows qui
 # lance demarrer-http.ps1 à chaque ouverture de session de l'utilisateur
-# courant, sans fenêtre visible (via conhost.exe --headless).
+# courant, sans fenêtre visible (via conhost.exe --headless), puis la relance
+# toutes les 5 minutes si elle s'est arrêtée.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts/installer-demarrage.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts/installer-demarrage.ps1 -Desinstaller
@@ -49,6 +50,11 @@ $action = New-ScheduledTaskAction -Execute $conhost `
     -Argument "--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$lanceur`"" `
     -WorkingDirectory $racine
 $declencheur = New-ScheduledTaskTrigger -AtLogOn -User $utilisateur
+# Surveillance : toutes les 5 minutes, la tâche est lancée si elle ne tourne
+# plus (MultipleInstances IgnoreNew ignore l'appel quand elle tourne). Elle
+# rattrape le cas où le script de relance lui-même a été arrêté.
+$surveillance = New-ScheduledTaskTrigger -Once -At (Get-Date).Date `
+    -RepetitionInterval (New-TimeSpan -Minutes 5)
 $principal = New-ScheduledTaskPrincipal -UserId $utilisateur -LogonType Interactive -RunLevel Limited
 $reglages = New-ScheduledTaskSettingsSet `
     -ExecutionTimeLimit ([TimeSpan]::Zero) `
@@ -56,7 +62,7 @@ $reglages = New-ScheduledTaskSettingsSet `
     -MultipleInstances IgnoreNew `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 
-Register-ScheduledTask -TaskName $nomTache -Action $action -Trigger $declencheur `
+Register-ScheduledTask -TaskName $nomTache -Action $action -Trigger $declencheur, $surveillance `
     -Principal $principal -Settings $reglages -Force `
     -Description 'Serveur MCP Pilotage en mode HTTP pour le connecteur claude.ai (scripts/demarrer-http.ps1).' |
     Out-Null
