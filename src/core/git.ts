@@ -48,6 +48,12 @@ export interface EtatGit {
   disponible: boolean;
   branche: string | null;
   remoteOrigin: string | null;
+  /**
+   * Situation vis-à-vis d'un dépôt distant : « aucun » (aucun remote déclaré),
+   * « sans suivi » (remote présent mais branche courante sans upstream), ou
+   * l'URL de origin, à défaut du premier remote. Null si git n'a pas répondu.
+   */
+  distant: string | null;
   dernierCommit: Commit | null;
   /** Nombre de jours depuis le dernier commit. */
   joursDepuisDernierCommit: number | null;
@@ -82,6 +88,17 @@ function parserCommit(ligne: string): Commit | null {
   };
 }
 
+/** Remotes déclarés, dans l'ordre de `git remote -v`, sans doublon fetch/push. */
+export function parserRemotes(brut: string | null): { nom: string; url: string }[] {
+  if (!brut) return [];
+  const vus = new Map<string, string>();
+  for (const ligne of brut.split("\n")) {
+    const m = /^(\S+)\s+(.+?)(?:\s+\((?:fetch|push)\))?$/.exec(ligne.trim());
+    if (m && !vus.has(m[1])) vus.set(m[1], m[2]);
+  }
+  return [...vus.entries()].map(([nom, url]) => ({ nom, url }));
+}
+
 /**
  * État git complet et instantané d'un dépôt.
  * Toutes les sous-commandes sont lancées en parallèle pour limiter la latence.
@@ -96,9 +113,18 @@ export async function lireEtatGit(
     git(depot, ["rev-parse", "--abbrev-ref", "HEAD"]),
     git(depot, ["log", "-1", `--format=%H${SEP}%an${SEP}%aI${SEP}%s`]),
     git(depot, ["status", "--porcelain"]),
-    git(depot, ["config", "--get", "remote.origin.url"]),
+    git(depot, ["remote", "-v"]),
     git(depot, ["rev-list", "--left-right", "--count", "@{upstream}...HEAD"]),
   ]);
+
+  const remotes = parserRemotes(remote);
+  const remoteOrigin = remotes.find((r) => r.nom === "origin")?.url ?? null;
+  let distant: string | null = null;
+  if (remote !== null) {
+    if (remotes.length === 0) distant = "aucun";
+    else if (suivi === null) distant = "sans suivi";
+    else distant = remoteOrigin ?? remotes[0].url;
+  }
 
   const disponible = branche !== null || commitBrut !== null || statut !== null;
 
@@ -134,7 +160,8 @@ export async function lireEtatGit(
   return {
     disponible,
     branche: branche === "HEAD" ? "(détachée)" : branche,
-    remoteOrigin: remote,
+    remoteOrigin,
+    distant,
     dernierCommit,
     joursDepuisDernierCommit: jours,
     activite: niveauActivite(jours),

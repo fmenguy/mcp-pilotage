@@ -9,6 +9,7 @@
 
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { config } from "../config.js";
@@ -457,9 +458,43 @@ const SCRIPT_PROCESSUS = [
   "$ErrorActionPreference='SilentlyContinue'",
   "$noms='node.exe','codex.exe','claude.exe','vibe.exe','python.exe'",
   "$p=@(Get-CimInstance Win32_Process | ForEach-Object { [pscustomobject]@{ p=$_.ProcessId; pp=$_.ParentProcessId; n=$_.Name; d=$(if($_.CreationDate){$_.CreationDate.ToUniversalTime().ToString('o')}else{$null}); c=$(if($noms -contains $_.Name){$_.CommandLine}else{$null}) } })",
-  "$l=(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average",
-  "[pscustomobject]@{ charge=$l; procs=$p } | ConvertTo-Json -Compress -Depth 4",
+  "[pscustomobject]@{ procs=$p } | ConvertTo-Json -Compress -Depth 4",
 ].join("; ");
+
+/** Cumul des temps d'inactivité et totaux de tous les cœurs, en millisecondes. */
+function tempsProcesseur(): { inactif: number; total: number } {
+  let inactif = 0;
+  let total = 0;
+  for (const c of os.cpus()) {
+    const t = c.times;
+    inactif += t.idle;
+    total += t.user + t.nice + t.sys + t.idle + t.irq;
+  }
+  return { inactif, total };
+}
+
+/** Charge à partir de deux relevés : 1 - delta inactif / delta total, en pourcentage entier. */
+export function chargeEntre(
+  avant: { inactif: number; total: number },
+  apres: { inactif: number; total: number }
+): number | null {
+  const dTotal = apres.total - avant.total;
+  if (!(dTotal > 0)) return null;
+  const dInactif = apres.inactif - avant.inactif;
+  return Math.max(0, Math.min(100, Math.round((1 - dInactif / dTotal) * 100)));
+}
+
+/**
+ * Charge moyenne de tous les cœurs sur une fenêtre d'environ une seconde,
+ * mesurée côté Node. Un relevé ponctuel (Win32_Processor.LoadPercentage) pris
+ * juste après le lancement de PowerShell captait le pic de ce lancement et
+ * affichait 100 % sur une machine chargée à 28 %.
+ */
+export async function mesurerCharge(dureeMs = 1000): Promise<number | null> {
+  const avant = tempsProcesseur();
+  await new Promise((r) => setTimeout(r, dureeMs));
+  return chargeEntre(avant, tempsProcesseur());
+}
 
 const MOTIF_SUITE = /test-carte\.mjs|(?:^|\s)--test(?:\s|$)|--test-reporter/;
 
@@ -472,8 +507,10 @@ export async function lireProcessus(): Promise<EtatProcessus> {
   const vide: EtatProcessus = {
     charge: null, total: 0, nbNode: 0, nbCodex: 0, nbClaude: 0, suites: [], doublons: [], erreur: null,
   };
+  // La charge est mesurée avant de lancer PowerShell, pour ne pas compter son démarrage.
+  const charge = await mesurerCharge();
   if (process.platform !== "win32") {
-    return { ...vide, erreur: "Lecture des processus prévue pour Windows uniquement." };
+    return { ...vide, charge, erreur: "Lecture des processus prévue pour Windows uniquement." };
   }
   let brut: any;
   try {
@@ -484,7 +521,7 @@ export async function lireProcessus(): Promise<EtatProcessus> {
     );
     brut = JSON.parse(stdout);
   } catch (err) {
-    return { ...vide, erreur: `Lecture des processus impossible : ${err instanceof Error ? err.message : String(err)}` };
+    return { ...vide, charge, erreur: `Lecture des processus impossible : ${err instanceof Error ? err.message : String(err)}` };
   }
 
   const liste: any[] = Array.isArray(brut.procs) ? brut.procs : [brut.procs];
@@ -567,7 +604,7 @@ export async function lireProcessus(): Promise<EtatProcessus> {
 
   const compte = (nom: string) => [...procs.values()].filter((p) => p.nom === nom).length;
   return {
-    charge: typeof brut.charge === "number" ? brut.charge : null,
+    charge,
     total: procs.size,
     nbNode: compte("node.exe"),
     nbCodex: compte("codex.exe"),

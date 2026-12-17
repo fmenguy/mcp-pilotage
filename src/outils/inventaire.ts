@@ -139,7 +139,7 @@ export function enregistrerOutilsInventaire(server: McpServer): void {
   server.tool(
     "apercu_ecosysteme",
     [
-      "Briefing de démarrage à froid : une synthèse markdown compacte de tout l'écosystème de François, avec pour chaque projet son rôle, sa pile, sa branche courante et sa dernière activité git.",
+      "Briefing de démarrage à froid : une synthèse markdown compacte de tout l'écosystème de François, avec pour chaque projet son rôle, sa pile, sa branche courante et sa dernière activité git. Un dépôt sans aucun remote est marqué « local seulement », et la liste de ces dépôts est rappelée en fin de synthèse.",
       "Les projets sont regroupés selon les étiquettes de ses favoris VS Code (Android, Blog, Jeux...), c'est-à-dire son propre classement, puis une section « Hors favoris » ; à défaut de favoris, par famille déduite de la pile technique.",
       "C'est l'outil à appeler au tout début d'une session quand tu arrives dans un dépôt sans contexte et que tu veux comprendre en un seul appel ce que François fabrique, combien de projets il a, lesquels sont vivants et lesquels dorment.",
       "Plus dense que lister_projets et déjà mis en forme. Si tu as besoin des données brutes pour les filtrer toi-même, utilise plutôt lister_projets.",
@@ -191,7 +191,8 @@ export function enregistrerOutilsInventaire(server: McpServer): void {
               etat.fichiersModifies > 0
                 ? `, ${etat.fichiersModifies} fichier(s) modifié(s)`
                 : "";
-            colonneGit = `${etat.branche ?? "?"}, ${etat.activite}, ${formaterAnciennete(etat.joursDepuisDernierCommit)}${modif}`;
+            const local = etat.distant === "aucun" ? ", local seulement" : "";
+            colonneGit = `${etat.branche ?? "?"}, ${etat.activite}, ${formaterAnciennete(etat.joursDepuisDernierCommit)}${modif}${local}`;
           }
         }
         const role = (d.role.resume ?? "rôle non documenté").replace(/\|/g, "/");
@@ -254,6 +255,17 @@ export function enregistrerOutilsInventaire(server: McpServer): void {
       if (favoris.orphelins.length > 0) {
         lignes.push(
           `Favoris qui ne correspondent à aucun projet scanné : ${favoris.orphelins.map(decrireOrphelin).join(" ; ")}.`
+        );
+        lignes.push("");
+      }
+
+      const locaux = depots
+        .filter((d) => etats.get(d.chemin)?.distant === "aucun")
+        .map((d) => d.nom)
+        .sort((a, b) => a.localeCompare(b, "fr"));
+      if (locaux.length > 0) {
+        lignes.push(
+          `Dépôts sans aucun remote, local seulement (souvent volontaire, ne pas proposer de les pousser) : ${locaux.join(", ")}.`
         );
         lignes.push("");
       }
@@ -346,6 +358,7 @@ export function enregistrerOutilsInventaire(server: McpServer): void {
               branche: etat.branche,
               branches_locales: branches,
               remote_origin: etat.remoteOrigin,
+              distant: etat.distant,
               dernier_commit: etat.dernierCommit,
               anciennete: formaterAnciennete(etat.joursDepuisDernierCommit),
               activite: etat.activite,

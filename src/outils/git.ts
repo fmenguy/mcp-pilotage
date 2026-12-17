@@ -14,6 +14,7 @@ export function enregistrerOutilsGit(server: McpServer): void {
     [
       "État git en direct, lu au moment de l'appel : branche courante, dernier commit avec sa date et son auteur, nombre de fichiers modifiés non commités, avance et retard sur le dépôt distant, et niveau d'activité du projet (actif si moins de 30 jours, ralenti jusqu'à 120 jours, dormant au delà).",
       "Sans paramètre « projet », renvoie le tableau de bord de TOUS les dépôts d'un coup, trié du plus récemment touché au plus ancien : c'est la façon la plus rapide de savoir sur quoi François travaille en ce moment et ce qu'il a laissé en chantier.",
+      "Chaque dépôt y porte un champ « distant » : « aucun » pour un dépôt purement local (aucun remote déclaré, souvent volontaire : ne jamais proposer de le pousser), « sans suivi » si un remote existe mais que la branche courante n'a pas d'upstream, sinon l'URL de origin (ou du premier remote). Le résumé donne depots_sans_distant et liste_sans_distant.",
       "Avec un « projet », se concentre dessus et peut remonter l'historique des derniers commits.",
       "Strictement en lecture : cet outil n'exécute aucune commande git qui modifie quoi que ce soit, ni add, ni commit, ni push, ni checkout, ni fetch.",
     ].join(" "),
@@ -74,6 +75,7 @@ export function enregistrerOutilsGit(server: McpServer): void {
           versionne: true,
           branche: etat.branche,
           remote_origin: etat.remoteOrigin,
+          distant: etat.distant,
           dernier_commit: etat.dernierCommit,
           anciennete: formaterAnciennete(etat.joursDepuisDernierCommit),
           activite: etat.activite,
@@ -109,6 +111,7 @@ export function enregistrerOutilsGit(server: McpServer): void {
             fichiers_modifies: etat.fichiersModifies,
             detail_modifications:
               etat.fichiersModifies > 0 ? etat.apercuModifications : undefined,
+            distant: etat.distant ?? undefined,
             avance_sur_le_distant: etat.avance ?? undefined,
             probleme: etat.probleme ?? undefined,
           };
@@ -121,11 +124,18 @@ export function enregistrerOutilsGit(server: McpServer): void {
 
       filtres.sort((a, b) => (a.jours ?? 99999) - (b.jours ?? 99999));
 
+      const sansDistant = etats
+        .filter((e) => e.distant === "aucun")
+        .map((e) => e.projet)
+        .sort((a, b) => a.localeCompare(b, "fr"));
+
       return json({
         nombre_de_depots: filtres.length,
         depots_actifs: etats.filter((e) => e.activite === "actif").length,
         depots_dormants: etats.filter((e) => e.activite === "dormant").length,
         depots_avec_travaux_en_cours: etats.filter((e) => e.fichiers_modifies > 0).length,
+        depots_sans_distant: sansDistant.length,
+        liste_sans_distant: sansDistant,
         duree_ms: Date.now() - debut,
         depots: filtres.map(({ jours, ...reste }) => reste),
       });

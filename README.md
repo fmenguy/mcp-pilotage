@@ -24,7 +24,7 @@ L'inventaire vient d'un **scan du disque à chaque appel** (avec un cache court)
 | `lister_projets` | Inventaire brut et filtrable : nom, chemin absolu, versionné ou non, pile, rôle résumé, documents de contexte disponibles, favori. Filtres par terme libre, par famille et par étiquette de favori. |
 | `decrire_projet` | Fiche complète d'un seul projet : dépôt distant, dépendances marquantes, état git détaillé, derniers commits, branches, documents de contexte, arborescence de surface. |
 | `lire_cerveau` | Contenu des fichiers de contexte d'un projet : `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md`, `.claude/AGENTS.md`, `README.md`, `ARCHITECTURE.md`, `CONTEXTE.md`, `ETAT-DES-LIEUX.md`, ou n'importe quel markdown de ses dossiers `docs`, `doc`, `notes`, `références`, `references`, `.claude`. Troncature réglable, mode liste sans contenu. |
-| `etat_git` | État git lu au moment de l'appel : branche, dernier commit, fichiers non commités, avance et retard sur la branche distante suivie, niveau d'activité. Sans argument, tableau de bord de tous les dépôts trié du plus récemment touché au plus ancien. Avec un projet, détail et historique. |
+| `etat_git` | État git lu au moment de l'appel : branche, dernier commit, fichiers non commités, avance et retard sur la branche distante suivie, niveau d'activité. Sans argument, tableau de bord de tous les dépôts trié du plus récemment touché au plus ancien ; chaque dépôt porte un champ `distant` (`aucun` pour un dépôt purement local, `sans suivi` si la branche courante n'a pas d'upstream, sinon l'URL de origin) et le résumé compte les dépôts sans distant (`depots_sans_distant`, `liste_sans_distant`). Avec un projet, détail et historique. |
 | `chercher_partout` | Recherche de texte ou d'expression régulière dans le contenu de tous les dépôts à la fois, résultats groupés par projet avec fichier et numéro de ligne. |
 | `trouver_fichiers` | Recherche de fichiers par nom ou par motif glob à travers tous les dépôts. Complémentaire du précédent : localiser plutôt que fouiller. |
 | `diagnostic_pilotage` | Configuration effective du serveur : racines scannées, exclusions, moteur de recherche détecté, durée du scan complet. À appeler quand un résultat surprend. |
@@ -38,9 +38,9 @@ L'inventaire vient d'un **scan du disque à chaque appel** (avec un cache court)
 Le serveur est **en lecture seule par construction** :
 
 - aucun outil n'écrit, ne crée, ne supprime ni ne renomme de fichier ;
-- aucune commande git modifiante n'est utilisée, ni `add`, ni `commit`, ni `push`, ni `checkout`, ni `fetch`, ni `reset`. Seuls `rev-parse`, `log`, `status`, `branch`, `rev-list` et `config --get` sont appelés ;
+- aucune commande git modifiante n'est utilisée, ni `add`, ni `commit`, ni `push`, ni `checkout`, ni `fetch`, ni `reset`. Seuls `rev-parse`, `log`, `status`, `branch`, `rev-list` et `remote -v` sont appelés ;
 - aucun accès réseau sortant ; en mode HTTP, écoute sur `127.0.0.1` seulement (voir « Connecteur distant ») ;
-- `suivi_agents` ne lit que la fin des journaux de session (jamais le fichier entier, jamais un message complet restitué) et interroge la liste des processus et la charge du processeur par `Get-CimInstance` (`Win32_Process`, `Win32_Processor`) : il ne tue aucun processus, ne change aucune priorité, n'écrit rien ;
+- `suivi_agents` ne lit que la fin des journaux de session (jamais le fichier entier, jamais un message complet restitué) et interroge la liste des processus par `Get-CimInstance Win32_Process` ; la charge du processeur est mesurée par Node (deux relevés de `os.cpus()` espacés d'une seconde, avant le lancement de PowerShell) : il ne tue aucun processus, ne change aucune priorité, n'écrit rien ;
 - les lectures restent confinées aux racines configurées, et un garde-fou refuse tout chemin qui sortirait du projet ciblé. Seule exception, le fichier de favoris de Project Manager (`projects.json`), lu sans jamais être modifié ;
 - les fichiers de secrets (`.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`) ne sont jamais fouillés par `chercher_partout`, y compris dans les dossiers hors git et sans ripgrep. Avec ripgrep, les `.gitignore` sont en plus respectés.
 
@@ -311,7 +311,7 @@ The inventory comes from **a disk scan on every call** (with a short cache), not
 | `lister_projets` | Raw, filterable inventory: name, absolute path, versioned or not, stack, short purpose, available context documents, favorite. Filters by free text, by family and by favorite tag. |
 | `decrire_projet` | Full profile of one project: remote, notable dependencies, detailed git status, recent commits, branches, context documents, top-level tree. |
 | `lire_cerveau` | Contents of a project's context files: `CLAUDE.md`, `.claude/CLAUDE.md`, `AGENTS.md`, `.claude/AGENTS.md`, `README.md`, `ARCHITECTURE.md`, `CONTEXTE.md`, `ETAT-DES-LIEUX.md`, or any markdown file in its `docs`, `doc`, `notes`, `références`, `references` or `.claude` folders. Adjustable truncation, list-only mode. |
-| `etat_git` | Git status read at call time: branch, last commit, uncommitted files, ahead/behind counts against the tracked remote branch, activity level. With no argument, a dashboard of every repository sorted from most to least recently touched. With a project, details and history. |
+| `etat_git` | Git status read at call time: branch, last commit, uncommitted files, ahead/behind counts against the tracked remote branch, activity level. With no argument, a dashboard of every repository sorted from most to least recently touched; each repository carries a `distant` field (`aucun` for a purely local repository, `sans suivi` when the current branch has no upstream, otherwise the origin URL) and the summary counts repositories without a remote (`depots_sans_distant`, `liste_sans_distant`). With a project, details and history. |
 | `chercher_partout` | Text or regular expression search across the contents of every repository at once, results grouped by project with file and line number. |
 | `trouver_fichiers` | File search by name or glob pattern across every repository. The counterpart of the previous tool: locate rather than grep. |
 | `diagnostic_pilotage` | The server's effective configuration: scanned roots, exclusions, detected search engine, full scan duration. Call it when a result looks wrong. |
@@ -325,9 +325,9 @@ The inventory comes from **a disk scan on every call** (with a short cache), not
 The server is **read only by design**:
 
 - no tool writes, creates, deletes or renames a file;
-- no git command that changes anything is used: no `add`, `commit`, `push`, `checkout`, `fetch` or `reset`. Only `rev-parse`, `log`, `status`, `branch`, `rev-list` and `config --get` are called;
+- no git command that changes anything is used: no `add`, `commit`, `push`, `checkout`, `fetch` or `reset`. Only `rev-parse`, `log`, `status`, `branch`, `rev-list` and `remote -v` are called;
 - no outgoing network access; in HTTP mode, listens on `127.0.0.1` only (see "Remote connector");
-- `suivi_agents` only reads the tail of session logs (never the whole file, never a full message returned) and queries the process list and CPU load through `Get-CimInstance` (`Win32_Process`, `Win32_Processor`): it kills no process, changes no priority, writes nothing;
+- `suivi_agents` only reads the tail of session logs (never the whole file, never a full message returned) and queries the process list through `Get-CimInstance Win32_Process`; CPU load is measured by Node (two `os.cpus()` samples one second apart, taken before PowerShell starts): it kills no process, changes no priority, writes nothing;
 - reads stay inside the configured roots, and a guard rejects any path that would escape the target project. The one exception is Project Manager's favorites file (`projects.json`), which is read and never modified;
 - secret files (`.env`, `.env.*`, `*.env`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `id_rsa*`, `id_ed25519*`) are never searched by `chercher_partout`, including in non-git folders and without ripgrep. With ripgrep, `.gitignore` files are honored as well.
 
